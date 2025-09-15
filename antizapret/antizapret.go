@@ -1,6 +1,8 @@
 package antizapret
 
 import (
+	"bufio"
+	"compress/gzip"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -10,24 +12,38 @@ import (
 	"golang.org/x/text/encoding/charmap"
 )
 
-const DefaultDownloadURL = "https://raw.githubusercontent.com/zapret-info/z-i/master/dump.csv"
+const DefaultDownloadURL = "https://raw.githubusercontent.com/zapret-info/z-i/master/dump.csv.gz"
 
 func GetInBlock() (*common.Data, error) {
 	result := &common.Data{}
 
 	bodyReader, err := common.Download(DefaultDownloadURL)
-	defer func(body io.ReadCloser) {
-		if closeErr := body.Close(); closeErr != nil {
-			fmt.Println("reader closing error:", closeErr)
-			return
-		}
-	}(bodyReader)
-
 	if err != nil {
 		return nil, err
 	}
+	defer func(body io.ReadCloser) {
+		if closeErr := body.Close(); closeErr != nil {
+			fmt.Println("reader closing error:", closeErr)
+		}
+	}(bodyReader)
 
-	reader := csv.NewReader(charmap.Windows1251.NewDecoder().Reader(bodyReader))
+	gzReader, err := gzip.NewReader(bodyReader)
+	if err != nil {
+		return nil, fmt.Errorf("gzip reader error: %w", err)
+	}
+	defer func() {
+		if closeErr := gzReader.Close(); closeErr != nil {
+			fmt.Println("gzip reader closing error:", closeErr)
+		}
+	}()
+
+	bufReader := bufio.NewReader(gzReader)
+	_, err = bufReader.ReadString('\n')
+	if err != nil {
+		return nil, fmt.Errorf("skip first line error: %w", err)
+	}
+
+	reader := csv.NewReader(charmap.Windows1251.NewDecoder().Reader(gzReader))
 	reader.Comma = ';'
 
 	for {
